@@ -472,6 +472,13 @@
   // ==========================================================
 
   const DEPT_MAP_RULES = [
+    // === IMPORTANT: More specific rules MUST come before general ones ===
+    // === e.g., 'PRODUCTION' contains 'DUCT' so PRODUCTION must be matched first ===
+
+    // Support departments (must be before production lines to avoid substring conflicts)
+    { match: ['PRODUCTION PLAN', '생산계획'], target: '생산관리' },
+    { match: ['PRODUCTION', '생산관리'], target: '생산관리' },
+
     // Indirect / Administrative
     { match: ['HR-GA', 'CLEANING', 'DRIVER'], target: 'HR-GA' },
     { match: ['ACCOUNTING'], target: 'ACCOUNTING' },
@@ -483,28 +490,27 @@
     { match: ['금형', 'MOLD'], target: 'Injection+금형' },
     { match: ['판금', 'PRESS'], target: 'Press+금형' },
     { match: ['GRILL'], target: 'Grill Fan Assy Line' },
-    { match: ['DUCT'], target: 'Duct Multi Assy Line' },
+    { match: ['DUCT MULTI', 'DUCT'], target: 'Duct Multi Assy Line' },
     { match: ['AIO'], target: 'AIO Line' },
     { match: ['DOOR LINER'], target: 'Door liner' },
     { match: ['FRESH', 'VEGETABLE'], target: 'Fresh room' },
     { match: ['HOT STAMPING'], target: 'Hot stamping' },
     { match: ['BALL COATING'], target: 'Ball Coating' },
     { match: ['PRINT LCD'], target: 'Print LCD' },
-    { match: ['SEALANT', 'SEALING', 'T/P'], target: 'Sealant Line' },
+    { match: ['실란트', 'SEALANT'], target: 'Sealant Line' },
 
-    // Assembly lines (DJ2)
+    // Assembly lines (DJ2) - must be before generic SEALING/T/P
     { match: ['T/COVER', 'TOP COVER'], target: 'Top Cover Assy Line' },
     { match: ['C/COVER', 'CABINET COVER'], target: 'Cabinet Cover Assy Line' },
     { match: ['C/PANEL', 'D/P'], target: 'C/P-D/P Assy Line' },
+    { match: ['T/P, SEALING', 'T/P SEALING', 'SEALING'], target: 'Sealant Line' },
 
     // Printing
     { match: ['GPPS PRINT'], target: 'GPPS Printing Line' },
     { match: ['PP PRINT'], target: 'PP Printing Line' },
     { match: ['PRINT'], target: 'PP Printing Line' },
 
-    // Support departments
-    { match: ['PRODUCTION PLAN', '생산계획'], target: '생산관리' },
-    { match: ['PRODUCTION', '생산관리'], target: '생산관리' },
+    // Other support departments
     { match: ['혁신', 'INNOVATION', 'FI'], target: '혁신' },
     { match: ['영업', 'SALES', 'DISPATCHE'], target: '영업' },
     { match: ['구매자재', 'MATERIAL', '구매/자재'], target: '구매/자재' },
@@ -529,9 +535,10 @@
     if (!costDept) return '';
     const m = costDept.toUpperCase().replace(/\n/g, ' ').trim();
 
-    // Direct production lines (keep as-is - they match the targets above)
-    if (m.includes('INJECTION') || m.includes('금형')) return 'Injection+금형';
+    // Direct production lines - IMPORTANT: Check exact names first to avoid substring conflicts
+    // 'Press+금형' contains '금형' so must check PRESS before generic 금형
     if (m.includes('PRESS') && !m.includes('DISPATCH')) return 'Press+금형';
+    if (m.includes('INJECTION') || m.includes('금형')) return 'Injection+금형';
     if (m.includes('GRILL')) return 'Grill Fan Assy Line';
     if (m.includes('DUCT')) return 'Duct Multi Assy Line';
     if (m.includes('PP PRINT')) return 'PP Printing Line';
@@ -626,7 +633,10 @@
           to: row.to,
           current: row.current,
           fte: row.current * weight,
-          weight: weight
+          weight: weight,
+          dj1Cost: 0,
+          dj2Cost: 0,
+          totalCostVal: 0
         });
       });
     }
@@ -646,9 +656,13 @@
     for (const [key, indices] of Object.entries(deptGroups)) {
       const [mappedDept, entity] = key.split('|');
       const costInfo = findBestCost(mappedDept, costMap);
-      if (!costInfo) continue;
+      if (!costInfo) {
+        console.warn('[MERGE] No cost found for: ' + mappedDept + ' (' + entity + ')');
+        continue;
+      }
 
       const entityCost = entity === 'dj1' ? costInfo.dj1Cost : costInfo.dj2Cost;
+      console.log('[MERGE] Cost assigned: ' + mappedDept + '|' + entity + ' → ' + Math.round(entityCost / 1e6) + 'M');
       const totalCurrent = indices.reduce((s, i) => s + allRows[i].current, 0);
 
       indices.forEach(i => {
@@ -797,12 +811,17 @@
     });
     const baseCost = Object.values(deptCosts).reduce((s, v) => s + v, 0);
     const totalCost = baseCost + (osCostVal * 1000000); // osCostVal is in 백만동
+    console.log('[DASHBOARD] entity=' + entity + ', baseCost=' + Math.round(baseCost / 1e6) + 'M, osCostVal=' + osCostVal + 'M');
+    console.log('[DASHBOARD] deptCosts:', Object.fromEntries(Object.entries(deptCosts).map(([k, v]) => [k, Math.round(v / 1e6) + 'M'])));
 
-    // Loss calculation: gap between TO and FTE
-    const gap = totalTO - totalFTE;
+    // Loss calculation: gap between TO and actual FTE (excluding OS)
+    // OS 인원은 아웃소싱이므로 정원 대비 손실 계산에서 제외
+    const regularFTE = totalFTE - osVal; // OS 제외 FTE
+    const gap = totalTO - regularFTE;
     const leakageRatio = totalTO > 0 ? Math.max(0, gap / totalTO) : 0;
-    const ghostSalary = totalCost * leakageRatio;
+    const ghostSalary = baseCost * leakageRatio; // OS 비용 제외한 baseCost 기준
     const avgCost = totalFTE > 0 ? totalCost / totalFTE : 0;
+    console.log('[DASHBOARD] TO=' + totalTO + ', regularFTE=' + regularFTE.toFixed(1) + ', osVal=' + osVal + ', gap=' + gap.toFixed(1) + ', leakageRatio=' + (leakageRatio * 100).toFixed(1) + '%');
 
     document.getElementById('metric-to').textContent = formatNum(Math.round(totalTO)) + '명';
     document.getElementById('metric-actual').textContent = formatNum(Math.round(totalActual)) + '명';
@@ -859,9 +878,15 @@
   function renderCostChart(deptCosts) {
     const labels = Object.keys(deptCosts).filter(d => deptCosts[d] > 0);
     const values = labels.map(d => deptCosts[d]);
+    const totalVal = values.reduce((s, v) => s + v, 0);
+    console.log('[COST CHART] labels=' + labels.length + ', total=' + Math.round(totalVal / 1e6) + 'M, depts: ' + labels.join(', '));
     if (costPieChart) costPieChart.destroy();
     const ctx = document.getElementById('costChart');
     if (!ctx) return;
+    if (labels.length === 0) {
+      console.warn('[COST CHART] No departments with positive cost!');
+      return;
+    }
     costPieChart = new Chart(ctx.getContext('2d'), {
       type: 'doughnut',
       data: { labels, datasets: [{ data: values, backgroundColor: brandColors.pie.slice(0, labels.length), borderWidth: 2, borderColor: '#fff' }] },
@@ -873,7 +898,8 @@
             callbacks: {
               label: function (ctx) {
                 const val = ctx.parsed;
-                return ctx.label + ': ' + formatNum(Math.round(val / 1e6)) + 'M VND';
+                const pct = totalVal > 0 ? ((val / totalVal) * 100).toFixed(1) : '0.0';
+                return ctx.label + ': ' + formatNum(Math.round(val / 1e6)) + 'M VND (' + pct + '%)';
               }
             }
           }

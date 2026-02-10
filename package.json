@@ -10,7 +10,8 @@
     "deploy:prod": "npm run build && wrangler pages deploy dist --project-name headflow"
   },
   "dependencies": {
-    "hono": "^4.11.9"
+    "hono": "^4.11.9",
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@hono/vite-build": "^1.2.0",
