@@ -303,46 +303,6 @@ app.get('/', (c) => {
         </div>
       </div>
 
-      <!-- OS Personnel & Cost Input -->
-      <div class="mt-6 p-5 bg-royal-50 rounded-xl border border-royal-200">
-        <div class="flex items-center gap-2 mb-4">
-          <span class="text-lg">🇻🇳</span>
-          <h3 class="font-bold text-gray-800">OS (아웃소싱) 설정</h3>
-        </div>
-        <div class="grid md:grid-cols-2 gap-5">
-          <div class="bg-white p-4 rounded-xl border border-gray-100">
-            <h4 class="font-bold text-sm text-royal-700 mb-3 pb-2 border-b border-royal-100">DJ1 법인</h4>
-            <div class="grid grid-cols-2 gap-3">
-              <div>
-                <label class="block text-xs font-medium text-gray-500 mb-1">인원 (명)</label>
-                <input type="number" id="osDJ1" value="100.0" step="0.5" min="0" class="input-field">
-              </div>
-              <div>
-                <label class="block text-xs font-medium text-gray-500 mb-1">비용 (백만동)</label>
-                <input type="number" id="osCostDJ1" value="0" step="1" min="0" placeholder="VND" class="input-field bg-emerald-50">
-              </div>
-            </div>
-          </div>
-          <div class="bg-white p-4 rounded-xl border border-gray-100">
-            <h4 class="font-bold text-sm text-royal-700 mb-3 pb-2 border-b border-royal-100">DJ2 법인</h4>
-            <div class="grid grid-cols-2 gap-3">
-              <div>
-                <label class="block text-xs font-medium text-gray-500 mb-1">인원 (명)</label>
-                <input type="number" id="osDJ2" value="150.0" step="0.5" min="0" class="input-field">
-              </div>
-              <div>
-                <label class="block text-xs font-medium text-gray-500 mb-1">비용 (백만동)</label>
-                <input type="number" id="osCostDJ2" value="0" step="1" min="0" placeholder="VND" class="input-field bg-emerald-50">
-              </div>
-            </div>
-          </div>
-        </div>
-        <p class="text-xs text-gray-400 mt-3 flex items-center gap-1">
-          <i class="fas fa-circle-info text-royal-400"></i>
-          입력한 비용(백만동)은 별도의 환율 계산 없이 그대로 합산됩니다.
-        </p>
-      </div>
-
       <!-- Analyze Button -->
       <button id="analyzeBtn" disabled class="btn-primary w-full mt-6 text-base">
         <i class="fas fa-magnifying-glass-chart mr-2"></i>분석 시작 (파일을 먼저 업로드하세요)
@@ -369,8 +329,8 @@ app.get('/', (c) => {
       <!-- ===== DASHBOARD VIEW (total / dj1 / dj2) ===== -->
       <div id="dashboardView">
 
-        <!-- KPI Cards -->
-        <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 mb-6">
+        <!-- KPI Cards - 7 cards: 정원 / 현원(정규직) / OS인원 / FTE / 인건비 / 손실추정 / 인당평균 -->
+        <div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-4 mb-6">
           <div class="metric-card">
             <div class="flex items-center gap-2 mb-3">
               <div class="w-8 h-8 bg-royal-100 rounded-lg flex items-center justify-center">
@@ -385,16 +345,26 @@ app.get('/', (c) => {
               <div class="w-8 h-8 bg-blue-100 rounded-lg flex items-center justify-center">
                 <i class="fas fa-user-check text-blue-600 text-sm"></i>
               </div>
-              <span class="text-xs font-medium text-gray-500">현원</span>
+              <span class="text-xs font-medium text-gray-500">현원 (정규직)</span>
             </div>
             <p class="text-2xl font-black text-gray-800" id="metric-actual">-</p>
+          </div>
+          <div class="metric-card">
+            <div class="flex items-center gap-2 mb-3">
+              <div class="w-8 h-8 bg-orange-100 rounded-lg flex items-center justify-center">
+                <i class="fas fa-people-arrows text-orange-600 text-sm"></i>
+              </div>
+              <span class="text-xs font-medium text-gray-500">OS 인원 (충원)</span>
+            </div>
+            <p class="text-2xl font-black text-orange-600" id="metric-os">-</p>
+            <p class="text-xs text-gray-400 mt-1" id="metric-os-req"></p>
           </div>
           <div class="metric-card">
             <div class="flex items-center gap-2 mb-3">
               <div class="w-8 h-8 bg-indigo-100 rounded-lg flex items-center justify-center">
                 <i class="fas fa-scale-balanced text-indigo-600 text-sm"></i>
               </div>
-              <span class="text-xs font-medium text-gray-500">평균 인원</span>
+              <span class="text-xs font-medium text-gray-500">FTE (정규+OS)</span>
             </div>
             <p class="text-2xl font-black text-gray-800" id="metric-fte">-</p>
           </div>
@@ -403,7 +373,7 @@ app.get('/', (c) => {
               <div class="w-8 h-8 bg-emerald-100 rounded-lg flex items-center justify-center">
                 <i class="fas fa-wallet text-emerald-600 text-sm"></i>
               </div>
-              <span class="text-xs font-medium text-gray-500">인건비</span>
+              <span class="text-xs font-medium text-gray-500">인건비 (OS포함)</span>
             </div>
             <p class="text-2xl font-black text-gray-800" id="metric-cost">-</p>
           </div>
@@ -456,6 +426,7 @@ app.get('/', (c) => {
                   <th class="text-left">직위</th>
                   <th class="text-right">정원</th>
                   <th class="text-right">현원</th>
+                  <th class="text-right" style="color: #fb923c;">OS</th>
                   <th class="text-right">FTE</th>
                   <th class="text-right rounded-tr-xl">인건비</th>
                 </tr>
@@ -532,6 +503,7 @@ app.get('/', (c) => {
               <option value="totalFTE">총 FTE</option>
               <option value="totalCost">총 인건비</option>
               <option value="avgCost">인당 평균 인건비</option>
+              <option value="totalOS">OS 인원</option>
               <option value="turnoverRate">퇴직률</option>
             </select>
           </div>
